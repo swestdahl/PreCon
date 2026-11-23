@@ -239,6 +239,16 @@
       outline: none;
       border-color: var(--primary);
     }
+    /* Compact commander picker: optional partner control shares the same row. */
+    .commander-entry { display:flex; align-items:center; gap:3px; min-width:0; position:relative; }
+    .commander-entry > .p-commander, .commander-entry > .lobby-p-cmd,
+    .commander-entry > .commander-choice { flex:1; min-width:0; width:0 !important; margin:0 !important; }
+    .commander-entry > .co-toggle { width:44px; min-width:44px; height:44px; display:flex; align-items:center; justify-content:center; gap:3px; font-size:0.72rem; cursor:pointer; color:var(--text-muted); white-space:nowrap; }
+    .co-toggle input { appearance:auto; width:16px; height:16px; margin:0; padding:0; accent-color:var(--primary); }
+    .commander-entry .co-wrap { position:absolute; z-index:80; right:0; top:100%; width:min(290px,80vw); padding:10px; border:1px solid var(--accent); border-radius:8px; background:var(--card-bg); box-shadow:0 8px 20px #0009; }
+    .commander-entry .co-wrap[hidden] { display:none !important; }
+    .commander-entry .co-wrap input { margin:0 0 6px; }
+    .commander-entry .co-wrap button { margin:0; }
     .form-group { margin-bottom: 12px; }
     .form-group label { font-size: 0.85rem; color: var(--text-muted); font-weight: 500; }
     
@@ -1670,7 +1680,7 @@
         if (p.alt_commander && p.alt_commander !== '-') {
           p.alt_commander.split(/\s+\/\s+/).forEach(a => names.push(a.trim()));
         }
-        names.push(...stockConfigurations(p).flatMap(x=>commanderParts(x)), ...discoveredCommanderOptions(p).flatMap(n=>commanderParts({commander:n})));
+        names.push(...stockConfigurations(p).flatMap(x=>commanderParts(x)), ...discoveredCommanderOptions(p).flatMap(n=>commanderParts({commander:n})), ...(KNOWN_CUSTOM_COMMANDERS[p.name] || []));
         names.forEach(n => {
           if (!n) return;
           const key = commanderKey(n);
@@ -1732,23 +1742,32 @@
     function coCommanderHTML(id,p={},lobbyId=null,pIdx=null) {
       const second=commanderParts(p)[1];
       const handler=lobbyId===null ? '' : "updateLobbyPlayer('"+lobbyId+"', "+pIdx+", 'coCommander', this.value); ";
-      return `<button type="button" class="btn btn-secondary btn-sm co-toggle" onclick="toggleCoCommander(this)" ${second?'hidden':''}>+ Add Co-Commander</button>
-        <div class="co-wrap" ${second?'':'hidden'} style="margin-top:4px;">
-          <input class="p-co-commander" type="text" placeholder="Co-Commander" value="${escapeHtml(second)}" list="${id}_co" oninput="${handler}onCommanderInput(this)" style="width:100%;">
+      return `<label class="co-toggle" title="Optional co-commander" aria-label="Add or edit co-commander"><input type="checkbox" onchange="toggleCoCommander(this)" ${second?'checked':''}>Co</label>
+        <div class="co-wrap" hidden>
+          <input class="p-co-commander" type="text" placeholder="Co-Commander" aria-label="Co-Commander" value="${escapeHtml(second)}" list="${id}_co" oninput="${handler}onCommanderInput(this)" style="width:100%;">
           <datalist id="${id}_co" class="co-datalist"></datalist>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="removeCoCommander(this)">Remove co-commander</button>
-        </div><div class="pair-note" style="font-size:.75rem;color:var(--text-muted);"></div>`;
+          <button type="button" class="btn btn-secondary btn-sm" onclick="removeCoCommander(this)">Clear co-commander</button>
+        </div><div class="pair-note" style="display:none;font-size:.75rem;color:var(--text-muted);"></div>`;
     }
-    function toggleCoCommander(button) {
-      const host=button.parentElement;
-      host.querySelector('.co-wrap').hidden=false; button.hidden=true;
-      const input=host.querySelector('.p-co-commander'); updateCommanderSuggestions(input); input.focus();
+    function toggleCoCommander(checkbox) {
+      const host=checkbox.closest('.commander-entry');
+      const popup=host.querySelector('.co-wrap');
+      if (!checkbox.checked) {
+        const input=popup.querySelector('.p-co-commander');
+        // An accidental uncheck must not silently delete a saved commander.
+        if (input.value.trim()) { checkbox.checked=true; popup.hidden=true; return; }
+        popup.hidden=true; return;
+      }
+      popup.hidden=false;
+      const input=popup.querySelector('.p-co-commander');
+      updateCommanderSuggestions(input); input.focus();
     }
     function removeCoCommander(button) {
-      const host=button.closest('.co-wrap').parentElement;
-      const input=host.querySelector('.p-co-commander'); input.value='';
-      input.dispatchEvent(new Event('input',{bubbles:false}));
-      host.querySelector('.co-wrap').hidden=true; host.querySelector('.co-toggle').hidden=false;
+      const host=button.closest('.commander-entry');
+      const input=host.querySelector('.p-co-commander');
+      input.value=''; input.dispatchEvent(new Event('input',{bubbles:false}));
+      host.querySelector('.co-wrap').hidden=true;
+      host.querySelector('.co-toggle input').checked=false;
     }
     function setDefaultPair(row, deckName, force=false) {
       const first=row.querySelector('.p-commander,.lobby-p-cmd'), second=row.querySelector('.p-co-commander');
@@ -1761,7 +1780,7 @@
         if(second.value && second.dataset.autofilled!=='true') return;
         first.value=parts[0]; first.dataset.autofilled='true';
         second.value=parts[1]; second.dataset.autofilled='true';
-        row.querySelector('.co-wrap').hidden=!parts[1]; row.querySelector('.co-toggle').hidden=!!parts[1];
+        row.querySelector('.co-wrap').hidden=true; row.querySelector('.co-toggle input').checked=!!parts[1];
       }
     }
     function pairIssue(p) {
@@ -1866,6 +1885,7 @@
       return String(name || '').trim().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').toLowerCase();
     }
 
+    const KNOWN_CUSTOM_COMMANDERS = { "Temur Roar": ["Eshki, Temur's Roar"] };
     function stockCommanderOptions(deck) {
       return [deck.commander, ...(deck.alt_commander || '').split(/\s+\/\s+/)]
         .map(n => String(n || '').trim()).filter(n => n && n !== '-');
@@ -1905,9 +1925,49 @@
         const legalAlt = opts.find(o => !isCommanderBanned(o));
         if (legalAlt) def = legalAlt;
       }
-      return { defaultCmd: def, options: [...opts, ...discoveredCommanderOptions(d)] };
+      return { defaultCmd: def, options: [...new Set([...opts, ...(KNOWN_CUSTOM_COMMANDERS[d.name] || []), ...discoveredCommanderOptions(d)])] };
     }
 
+    // A completed precon name offers known commanders without selecting one for the user.
+    // Stored and custom commanders remain editable, including during historical match edits.
+    function configureCommanderPicker(row, deckName) {
+      if (!row) return;
+      const input=row.querySelector('.p-commander,.lobby-p-cmd');
+      const host=input?.closest('.commander-entry');
+      if (!input || !host) return;
+      let picker=host.querySelector('.commander-choice');
+      const canon=canonicalDeckName(deckName || '');
+      const recognized=PRECONS.find(p=>p.name.toLowerCase()===String(canon).toLowerCase());
+      const exact=recognized && String(deckName || '').trim().toLowerCase()===recognized.name.toLowerCase();
+      if (!exact) {
+        if (picker) picker.remove();
+        input.style.display='';
+        return;
+      }
+      const info=getDeckCommanderInfo(recognized.name);
+      const current=input.value.trim();
+      const known=info.options.some(n=>commanderKey(n)===commanderKey(current));
+      if (!picker) {
+        picker=document.createElement('select');
+        picker.className='commander-choice';
+        picker.setAttribute('aria-label','Choose commander for selected precon');
+        host.insertBefore(picker,input);
+        picker.addEventListener('change',()=>{
+          if (picker.value==='__other__') {
+            input.style.display=''; input.placeholder='Other commander…'; input.focus(); return;
+          }
+          input.value=picker.value;
+          input.dataset.autofilled='false';
+          input.dispatchEvent(new Event('input',{bubbles:false}));
+          input.style.display='none';
+          updatePairNote(row);
+        });
+      }
+      picker.replaceChildren(new Option('Choose commander…',''),...info.options.map(n=>new Option(n,n)),new Option('Other card…','__other__'));
+      picker.value=!current?'':(known?info.options.find(n=>commanderKey(n)===commanderKey(current)):'__other__');
+      input.style.display=picker.value==='__other__'?'':'none';
+      if (!current) input.placeholder='Other commander…';
+    }
     function onDeckInputChange(deckInput) {
       if (!deckInput.dataset.commanderSelecting) { deckInput.dataset.autofilled = 'false'; clearCommanderDeckChoices(deckInput.closest('.player-result-row')); }
       checkDeckLegalityInline(deckInput);
@@ -1916,7 +1976,7 @@
       const cmdInput = row.querySelector('.p-commander');
       if (!cmdInput) return;
       const info = getDeckCommanderInfo(deckInput.value);
-      setDefaultPair(row,deckInput.value);
+      configureCommanderPicker(row,deckInput.value);
       updatePairNote(row);
       const cmdList = row.querySelector('.commander-datalist');
       if (cmdList) {
@@ -1934,7 +1994,7 @@
       const cmdInput = row.querySelector('.lobby-p-cmd');
       if (!cmdInput) return;
       const info = getDeckCommanderInfo(deckVal);
-      setDefaultPair(row,deckVal);
+      configureCommanderPicker(row,deckVal);
       updateLobbyPlayer(lobbyId,pIdx,'commander',cmdInput.value);
       updateLobbyPlayer(lobbyId,pIdx,'coCommander',row.querySelector('.p-co-commander')?.value||'');
       updatePairNote(row);
@@ -1996,9 +2056,11 @@
             <div class="deck-warning" style="font-size:0.75rem; min-height:16px;"></div>
           </div>
           <div>
-            <input type="text" placeholder="Commander (Card Name)" list="${rowUid}_cmd_list" class="p-commander" oninput="onCommanderInput(this)" style="width:100%; margin-bottom:2px;">
-            <datalist id="${rowUid}_cmd_list" class="commander-datalist"></datalist>
-            ${coCommanderHTML(rowUid)}
+            <div class="commander-entry">
+              <input type="text" placeholder="Commander (Card Name)" list="${rowUid}_cmd_list" class="p-commander" oninput="onCommanderInput(this)" style="width:100%; margin-bottom:2px;">
+              <datalist id="${rowUid}_cmd_list" class="commander-datalist"></datalist>
+              ${coCommanderHTML(rowUid)}
+            </div>
           </div>
           <select class="p-turn">
             <option value="">Turn Order</option>
@@ -2013,6 +2075,7 @@
       `;
       document.getElementById("player-rows").appendChild(div);
       updateCommanderSuggestions(div.querySelector('.p-commander'));
+      configureCommanderPicker(div,'');
     }
 
     function reindexPlayerRows() {
@@ -2168,6 +2231,7 @@
     function renderEditRows(players) {
       const container = document.getElementById("edit-player-rows");
       container.innerHTML = players.map((p, idx) => adminRowHTML(p, idx)).join('');
+      container.querySelectorAll('.player-result-row').forEach(row=>configureCommanderPicker(row,row.querySelector('.p-deck')?.value));
     }
 
     function adminRowHTML(p, idx) {
@@ -2187,9 +2251,11 @@
           </div>
           <div class="form-group" style="margin:0;">
             <label>Commander</label>
-            <input type="text" class="p-commander" value="${escapeHtml(commanderParts(p)[0])}" list="admin_cmd_${idx}" oninput="onCommanderInput(this)">
-            <datalist id="admin_cmd_${idx}" class="commander-datalist">${getDeckCommanderInfo(p.deck).options.map(n=>`<option value="${escapeHtml(n)}"></option>`).join('')}</datalist>
-            ${coCommanderHTML("admin_cmd_"+idx,p)}
+            <div class="commander-entry">
+              <input type="text" class="p-commander" value="${escapeHtml(commanderParts(p)[0])}" list="admin_cmd_${idx}" oninput="onCommanderInput(this)">
+              <datalist id="admin_cmd_${idx}" class="commander-datalist">${getDeckCommanderInfo(p.deck).options.map(n=>`<option value="${escapeHtml(n)}"></option>`).join('')}</datalist>
+              ${coCommanderHTML("admin_cmd_"+idx,p)}
+            </div>
           </div>
           <div class="form-group" style="margin:0;">
             <label>Turn</label>
@@ -2203,6 +2269,7 @@
       const container = document.getElementById("edit-player-rows");
       const idx = container.querySelectorAll(".player-result-row").length;
       container.insertAdjacentHTML("beforeend", adminRowHTML({ name: "", deck: "", turnOrder: null }, idx));
+      const row=container.lastElementChild; configureCommanderPicker(row,row?.querySelector('.p-deck')?.value);
     }
 
     function saveAdminEdit(e) {
@@ -2519,14 +2586,16 @@
                         <div class="deck-warning" style="font-size:0.75rem;"></div>
                       </td>
                       <td style="padding:6px;">
-                        <input type="text" list="${datalistId}" value="${escapeHtml(commanderParts(p)[0])}" class="lobby-p-cmd"
-                               placeholder="Commander Card Name"
-                               oninput="updateLobbyPlayer('${lobby.id}', ${pIdx}, 'commander', this.value); onCommanderInput(this)"
-                               style="width:100%; margin:0; padding:6px 8px; font-size:0.85rem;">
-                        <datalist id="${datalistId}" class="lobby-cmd-datalist">
-                          ${info.options.map(opt => `<option value="${escapeHtml(opt)}"></option>`).join('')}
-                        </datalist>
-                        ${coCommanderHTML(datalistId,p,lobby.id,pIdx)}
+                        <div class="commander-entry">
+                          <input type="text" list="${datalistId}" value="${escapeHtml(commanderParts(p)[0])}" class="lobby-p-cmd"
+                                 placeholder="Commander Card Name"
+                                 oninput="updateLobbyPlayer('${lobby.id}', ${pIdx}, 'commander', this.value); onCommanderInput(this)"
+                                 style="width:100%; margin:0; padding:6px 8px; font-size:0.85rem;">
+                          <datalist id="${datalistId}" class="lobby-cmd-datalist">
+                            ${info.options.map(opt => `<option value="${escapeHtml(opt)}"></option>`).join('')}
+                          </datalist>
+                          ${coCommanderHTML(datalistId,p,lobby.id,pIdx)}
+                        </div>
                       </td>
                       <td style="padding:6px;">
                         <select onchange="updateLobbyPlayer('${lobby.id}', ${pIdx}, 'turn', this.value)" style="margin:0; padding:6px; font-size:0.85rem; width:100%;">
@@ -2568,6 +2637,10 @@
           </div>
         `;
       }).join('');
+      container.querySelectorAll('tbody tr').forEach(row=>{
+        const deck=row.querySelector('input[list="precon-datalist"]');
+        if (deck) configureCommanderPicker(row,deck.value);
+      });
     }
 
     function addLobbyPlayer(lobbyId) {
