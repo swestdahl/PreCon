@@ -1755,7 +1755,11 @@
       if (!checkbox.checked) {
         const input=popup.querySelector('.p-co-commander');
         // An accidental uncheck must not silently delete a saved commander.
-        if (input.value.trim()) { checkbox.checked=true; popup.hidden=true; return; }
+        if (input.value.trim()) {
+          // Existing pairs open for editing without requiring a second tap.
+          checkbox.checked=true; popup.hidden=false;
+          updateCommanderSuggestions(input); input.focus(); return;
+        }
         popup.hidden=true; return;
       }
       popup.hidden=false;
@@ -1817,6 +1821,9 @@
       const config=configurationKey({commander:name,coCommander});
       for (const d of PRECONS) for (const p of stockConfigurations(d)) {
         if(configurationKey(p)===config) add(d.name,p.role);
+      }
+      for (const [deck,names] of Object.entries(KNOWN_CUSTOM_COMMANDERS)) {
+        if (!parts[1] && names.some(n=>commanderKey(n)===key)) add(deck,'league');
       }
       for (const entry of LEGEND_INDEX[key] || []) {
         const d=PRECONS.find(x=>x.name===entry.d);
@@ -2234,6 +2241,13 @@
       container.querySelectorAll('.player-result-row').forEach(row=>configureCommanderPicker(row,row.querySelector('.p-deck')?.value));
     }
 
+    function onAdminDeckInput(input) {
+      input.dataset.autofilled='false';
+      const row=input.closest('.player-result-row');
+      clearCommanderDeckChoices(row);
+      configureCommanderPicker(row,input.value);
+    }
+
     function adminRowHTML(p, idx) {
       return `
         <div class="player-result-row" style="display:grid; gap:8px; grid-template-columns:50px 1fr 1fr 1fr 70px; margin-bottom:8px; align-items:end;">
@@ -2247,7 +2261,7 @@
           </div>
           <div class="form-group" style="margin:0;">
             <label>Deck</label>
-            <input type="text" class="p-deck" value="${escapeHtml(p.deck || '')}" list="deck-suggestions" oninput="this.dataset.autofilled=\'false\'; clearCommanderDeckChoices(this.closest(\'.player-result-row\'));">
+            <input type="text" class="p-deck" value="${escapeHtml(p.deck || '')}" list="deck-suggestions" oninput="onAdminDeckInput(this)">
           </div>
           <div class="form-group" style="margin:0;">
             <label>Commander</label>
