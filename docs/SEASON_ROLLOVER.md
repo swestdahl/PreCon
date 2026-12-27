@@ -1,5 +1,18 @@
 # Season rollover (2026 → 2027 Season 1)
 
+## Cutover executed — 2026 Season → 2027 Season 1
+
+**Status:** Complete in production. PR #2 was merged and GitHub Pages deployment succeeded. The guarded transaction was executed once after deployment.
+
+- `2026`: **closed**, 54 archived matches, 202 player appearances, 31 roster members; MD5 verified. Archived standings reproduce Matt 83, Steven 82, Lou/Dillion/Trent 54.
+- `2027-S1`: **active**, 0 matches, 0 lobbies, 31 roster members retained. Scheduled play period begins Saturday, January 2, 2027.
+- Anonymous read access to the closed archive was tested. A simulated stale 2026 write was **rejected**, while a simulated 2027 match write succeeded; both tests were rolled back, leaving 0 actual new games.
+- Re-running the same cutover was verified idempotent: there is still exactly one rollover snapshot and one active season.
+- **Manual browser smoke check remaining:** open the deployed page on a fresh and previously used browser, confirm `2027 Season 1 · Jan–Jun`, archived 2026 standings, and roster. Do not create a real match merely for testing.
+
+The original one-time SQL below is retained for reproducibility **and should not be executed again for the next season**.
+
+
 Issue: https://github.com/swestdahl/PreCon/issues/1
 
 ## State and schedule
