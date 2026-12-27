@@ -691,7 +691,7 @@
           <label class="btn btn-secondary admin-only-control" style="cursor: pointer; margin: 0; display: none;">
             📂 Import League Data <input type="file" id="import-file" style="display: none;" accept=".json" onchange="importData(event)">
           </label>
-          <button class="btn btn-secondary admin-only-control" style="display: none;" onclick="clearData()">🗂️ Season Rollover</button>
+          <button class="btn btn-secondary admin-only-control" style="display: none;" onclick="clearData()">🗂️ Rollover Information</button>
         </div>
       </div>
     </div>
@@ -921,7 +921,11 @@
 
     function renderSeasonLabel() {
       const el = document.getElementById("season-label");
-      if (el) el.textContent = leagueData.seasonId === "2027-S1" ? "2027 Season 1 · Jan–Jun" : "2026 Recorded Season";
+      if (!el) return;
+      const id = leagueData.seasonId || "2026";
+      const match = /^(\d{4})-S([12])$/.exec(id);
+      if (match) el.textContent = match[1] + " Season " + match[2] + (match[2] === "1" ? " · Jan–Jun" : " · Jul–Dec");
+      else el.textContent = id === "2026" ? "2026 Recorded Season" : id;
     }
 
     async function loadSeasonArchives() {
@@ -2974,8 +2978,8 @@
     }
 
     function clearData() {
-      showToast("Season rollover is handled through the verified database procedure; no match data was changed.", "info");
-      alert("Season rollover is database-managed. The current 2026 archive must be finalized and the new season activated together. This button does not delete match history.");
+      showToast("The season rollover is an administrator-managed database operation; no data was changed.", "info");
+      alert("Historical records are archived and the new season is activated together through the verified database procedure. This button does not change any data.");
     }
 
     // Datalist for autocomplete
