@@ -346,6 +346,7 @@
     <div class="brand">
       <h1>⚔️ MTG Pre-Con League Tracker</h1>
       <span>The Board Bard Pre-Con Escalation League</span>
+      <span id="season-label" aria-live="polite">2026 Recorded Season</span>
     </div>
     <div>
       <button class="btn" onclick="openGameModal()">➕ Log Match</button>
@@ -359,6 +360,7 @@
     <button onclick="switchTab('precons')" id="tab-btn-precons" onclick="switchTab('precons')">📚 Precon Catalog</button>
     <button onclick="switchTab('players')">👥 Players & Decks</button>
     <button onclick="switchTab('rules')">📜 League Rules & Draft Guide</button>
+    <button onclick="switchTab('seasons')">🗂️ Season Archive</button>
     <button onclick="switchTab('settings')">⚙️ Data & Settings</button>
     <button onclick="switchTab('admin')" id="admin-nav-button" style="display:none;">🛠️ Admin Tools</button>
   </nav>
@@ -564,6 +566,15 @@
       </div>
     </div>
 
+    <!-- TAB: SEASON ARCHIVE -->
+    <div id="tab-seasons" class="tab-pane">
+      <div class="card">
+        <h2>🗂️ Previous Seasons</h2>
+        <div id="season-archive-list" aria-live="polite"><p style="color:var(--text-muted);">The 2026 record will appear here after the season is closed.</p></div>
+        <div id="season-archive-detail" style="margin-top:16px;"></div>
+      </div>
+    </div>
+
     <!-- TAB: LEAGUE RULES -->
     <div id="tab-rules" class="tab-pane">
       <div class="card">
@@ -680,7 +691,7 @@
           <label class="btn btn-secondary admin-only-control" style="cursor: pointer; margin: 0; display: none;">
             📂 Import League Data <input type="file" id="import-file" style="display: none;" accept=".json" onchange="importData(event)">
           </label>
-          <button class="btn btn-danger admin-only-control" style="display: none;" onclick="clearData()">🗑️ Reset Match Data</button>
+          <button class="btn btn-secondary admin-only-control" style="display: none;" onclick="clearData()">🗂️ Rollover Information</button>
         </div>
       </div>
     </div>
@@ -904,6 +915,107 @@
     }
     let cloudSyncTimeout = null;
     let lastLocalUpdatedAt = null;  // guards realtime echoes of our own upserts
+    let cloudStateLoaded = false;
+    let lastKnownCloudSeasonId = null;
+    let archivedSeasons = [];
+
+    function renderSeasonLabel() {
+      const el = document.getElementById("season-label");
+      if (!el) return;
+      const id = leagueData.seasonId || "2026";
+      const match = /^(\d{4})-S([12])$/.exec(id);
+      if (match) el.textContent = match[1] + " Season " + match[2] + (match[2] === "1" ? " · Jan–Jun" : " · Jul–Dec");
+      else el.textContent = id === "2026" ? "2026 Recorded Season" : id;
+    }
+
+    async function loadSeasonArchives() {
+      if (!supabaseClient) return;
+      const { data, error } = await supabaseClient.from("league_seasons")
+        .select("season_id,label,starts_on,ends_on,game_count,state")
+        .eq("status","closed").order("starts_on",{ ascending:false });
+      if (error) { console.warn("Season archive unavailable:", error.message); return; }
+      archivedSeasons = data || [];
+      renderSeasonArchives();
+    }
+
+    function renderSeasonArchives() {
+      const root = document.getElementById("season-archive-list");
+      if (!root) return;
+      root.replaceChildren();
+      if (!archivedSeasons.length) {
+        const p = document.createElement("p");
+        p.style.color = "var(--text-muted)";
+        p.textContent = "The 2026 record will appear here after the season is closed.";
+        root.appendChild(p);
+        return;
+      }
+      archivedSeasons.forEach((season, index) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--card-border)";
+        const title = document.createElement("strong");
+        title.textContent = season.label + " · " + season.game_count + " matches";
+        const buttons = document.createElement("div");
+        const view = document.createElement("button");
+        view.className = "btn btn-sm btn-secondary";
+        view.textContent = "View standings";
+        view.onclick = () => showArchivedStandings(index);
+        const download = document.createElement("button");
+        download.className = "btn btn-sm btn-secondary";
+        download.style.marginLeft = "8px";
+        download.textContent = "Export JSON";
+        download.onclick = () => downloadArchivedSeason(index);
+        buttons.append(view,download);
+        row.append(title,buttons);
+        root.appendChild(row);
+      });
+    }
+
+    function showArchivedStandings(index) {
+      const season = archivedSeasons[index];
+      const root = document.getElementById("season-archive-detail");
+      if (!season || !root) return;
+      root.replaceChildren();
+      const heading = document.createElement("h3");
+      heading.textContent = season.label + " — final standings";
+      heading.style.marginBottom = "12px";
+      root.appendChild(heading);
+      const scores = new Map();
+      (season.state?.games || []).forEach(game => (game.players || []).forEach(p => {
+        const name = normalizeName(p.name);
+        if (!name) return;
+        const prior = scores.get(name) || { name, games:0, wins:0, points:0 };
+        prior.games++;
+        if (Number(p.place) === 1) prior.wins++;
+        prior.points += Math.max(1,5-Number(p.place));
+        scores.set(name,prior);
+      }));
+      const table = document.createElement("table");
+      const thead = document.createElement("thead");
+      const tr = document.createElement("tr");
+      ["Rank","Player","Games","Wins","Points"].forEach(col => {
+        const th = document.createElement("th"); th.textContent=col; tr.appendChild(th);
+      });
+      thead.appendChild(tr);table.appendChild(thead);
+      const body = document.createElement("tbody");
+      [...scores.values()].sort((a,b)=>b.points-a.points||b.wins-a.wins).forEach((p,i) => {
+        const tr=document.createElement("tr");
+        [i+1,p.name,p.games,p.wins,p.points].forEach(v=>{
+          const td=document.createElement("td");td.textContent=String(v);tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      table.appendChild(body);root.appendChild(table);
+    }
+
+    function downloadArchivedSeason(index) {
+      const season = archivedSeasons[index];
+      if (!season || !season.state) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(season.state,null,2)],{type:"application/json"}));
+      const a=document.createElement("a");
+      a.href=url;a.download="precon-"+season.season_id+"-archive.json";
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
 
     function initSupabase() {
       try {
@@ -912,6 +1024,7 @@
           updateCloudBadge("syncing", "🔄 Connecting...");
           syncFromCloud();
           setupRealtimeSubscription();
+          loadSeasonArchives();
         } else {
           updateCloudBadge("local", "🟡 Local Mode (No CDN)");
         }
@@ -961,6 +1074,8 @@
           if (error.code === 'PGRST116') {
             // Row not created yet, initial push to cloud
             console.log("No remote state found, uploading current local state...");
+            cloudStateLoaded = true;
+            lastKnownCloudSeasonId = leagueData.seasonId || null;
             await syncToCloud();
             return;
           } else if (error.message && error.message.includes('league_state')) {
@@ -973,6 +1088,8 @@
 
         if (data && data.data) {
           const remote = data.data;
+          cloudStateLoaded = true;
+          lastKnownCloudSeasonId = remote.seasonId || null;
           const localUpdatedAt = Date.parse(leagueData.updatedAt || "") || 0;
           const remoteUpdatedAt = Date.parse(remote.updatedAt || data.updated_at || "") || 0;
 
@@ -986,7 +1103,10 @@
           // back by opening the app — it downloads instead. A clock skewed
           // into the future can't win either, unless it has real edits.
           const skewAhead = localUpdatedAt - Date.now();  // local claims future time
-          const canOverwrite = sessionDirty && localUpdatedAt > remoteUpdatedAt;
+          // A season rollover takes precedence over any timestamp on stale devices.
+          const sameSeason = (leagueData.seasonId || null) === (remote.seasonId || null);
+          const canOverwrite = sameSeason && sessionDirty && localUpdatedAt > remoteUpdatedAt;
+          if (!sameSeason) console.warn("Season boundary detected; adopting the current cloud season.");
           if (canOverwrite && skewAhead < 10 * 60 * 1000) {
             ensureGameIds();
             localStorage.setItem("mtg_precon_league_data", JSON.stringify(leagueData));
@@ -1034,6 +1154,14 @@
 
     async function syncToCloud() {
       if (!supabaseClient) return;
+      if (!cloudStateLoaded) {
+        updateCloudBadge("syncing","🔄 Loading current season...");
+        return;
+      }
+      if ((leagueData.seasonId || null) !== lastKnownCloudSeasonId) {
+        updateCloudBadge("error","🔴 Season changed — reload");
+        return;
+      }
       if (isCloudSyncing) {
         cloudSyncQueued = true;
         return;
@@ -1102,6 +1230,9 @@
               if (incoming === current) return;  // no-op update
               sessionDirty = false;  // adopting remote state; this device has no unsynced edits
               leagueData = payload.new.data;
+              cloudStateLoaded = true;
+              lastKnownCloudSeasonId = leagueData.seasonId || null;
+              loadSeasonArchives();
               if (!Array.isArray(leagueData.games)) leagueData.games = [];
               if (!leagueData.players || typeof leagueData.players !== "object") leagueData.players = {};
               if (!Array.isArray(leagueData.lobbies)) leagueData.lobbies = [];
@@ -1162,6 +1293,8 @@
         }
         return;
       }
+      renderSeasonLabel();
+      renderSeasonArchives();
       renderPreconCatalog();
       renderDashboard();
       renderLobbies();
@@ -1196,6 +1329,7 @@
       // Make sure the default roster is present on every load, merged with saved data
       ensureRosterSeed();
       localStorage.setItem("mtg_precon_league_data", JSON.stringify(leagueData));
+      renderSeasonLabel();
       renderPreconCatalog();
       renderDashboard();
       renderLobbies();
@@ -2843,34 +2977,9 @@
       reader.readAsText(file);
     }
 
-    async function clearData() {
-      if (!requireAdminAccess("reset league records")) return;
-      if (!confirm("⚠️ Reset all match history and active lobbies? This will clear both local storage AND the live Supabase cloud database!")) return;
-
-      // Force-download a full backup before anything is wiped
-      try {
-        const blob = new Blob([JSON.stringify(leagueData, null, 2)], { type: "application/json" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `mtg_league_backup_before_reset_${new Date().toISOString().split("T")[0]}.json`;
-        a.click();
-        URL.revokeObjectURL(a.href);
-        showToast("💾 Safety backup downloaded.", "info");
-      } catch (e) {}
-
-      const typed = (prompt("This action cannot be undone. Type RESET in capitals to permanently wipe all league data:") || "").trim();
-      if (typed !== "RESET") {
-        showToast("Reset cancelled — typed confirmation did not match.", "info");
-        return;
-      }
-
-      leagueData = { games: [], players: {}, lobbies: [] };
-      saveData();
-      refreshAllViews();
-      if (supabaseClient) {
-        await syncToCloud();
-      }
-      showToast("🗑️ All league data has been reset.", "info");
+    function clearData() {
+      showToast("The season rollover is an administrator-managed database operation; no data was changed.", "info");
+      alert("Historical records are archived and the new season is activated together through the verified database procedure. This button does not change any data.");
     }
 
     // Datalist for autocomplete

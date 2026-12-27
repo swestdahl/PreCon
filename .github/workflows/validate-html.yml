@@ -1,0 +1,40 @@
+name: Validate league HTML
+on:
+  push:
+    branches: [main, feature/season-rollover-2027]
+  pull_request:
+
+jobs:
+  inline-javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate inline JavaScript
+        run: |
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class JS(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.inside=False
+                  self.scripts=[]
+              def handle_starttag(self, tag, attrs):
+                  if tag == "script":
+                      self.inside=not dict(attrs).get("src")
+                      if self.inside:
+                          self.scripts.append("")
+              def handle_endtag(self, tag):
+                  if tag == "script":
+                      self.inside=False
+              def handle_data(self, data):
+                  if self.inside:
+                      self.scripts[-1]+=data
+          parser=JS()
+          parser.feed(Path("index.html").read_text(encoding="utf-8"))
+          if not parser.scripts:
+              raise SystemExit("No inline scripts found")
+          for i,script in enumerate(parser.scripts):
+              Path(f"/tmp/precon_inline_{i}.js").write_text(script,encoding="utf-8")
+          PY
+          for script in /tmp/precon_inline_*.js; do node --check "$script"; done
